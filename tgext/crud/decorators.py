@@ -51,8 +51,14 @@ class registered_validate(tgValidate):
         self._error_handler = error_handler
         self.needs_controller = True
         self.chain_validation = False
+        # Resolved lazily at request time: newer TG versions read the
+        # error_handler attribute when the decorator is applied (at import
+        # time), when no request is available yet.
+        self.error_handler = _LazyErrorHandler(self)
         class Validators(object):
-            def validate(self, controller, params, state):
+            needs_controller = True
+
+            def validate(self, controller, params, state=None):
                 func_name = im_func(controller).__name__
                 validators = im_self(controller).__validators__
                 if func_name in validators:
@@ -60,20 +66,34 @@ class registered_validate(tgValidate):
                     return v
         self.validators = Validators()
 
-    @property
-    def error_handler(self):
+
+class _LazyErrorHandler(object):
+    """Resolve the error handler action on the current controller per request."""
+    def __init__(self, owner):
+        self._owner = owner
+
+    def _resolve(self):
         try:
             response_type = request.response_type
-        except:
+        except Exception:
             response_type = None
 
         if response_type == 'application/json':
             return report_json_error
-        else:
-            # Get method named as the error handler from current controller.
+
+        # Get method named as the error handler from current controller.
+        try:
+            controller = request.dispatch_state.controller
+        except AttributeError:
             controller = request.controller_state.controller
-            action = getattr(controller, self._error_handler)
-            return getattr(action, '__func__', getattr(action, 'im_func', action))
+        action = getattr(controller, self._owner._error_handler)
+        return getattr(action, '__func__', getattr(action, 'im_func', action))
+
+    def __call__(self, *args, **kw):
+        return self._resolve()(*args, **kw)
+
+    def __getattr__(self, name):
+        return getattr(self._resolve(), name)
 
 
 def register_validators(controller, name, validators):

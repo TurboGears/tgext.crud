@@ -18,6 +18,7 @@ from tgext.crud.utils import (SmartPaginationCollection, RequestLocalTableFiller
                               _addoptslist)
 from sprox.providerselector import ProviderTypeSelector
 from sprox.formbase import AddRecordForm, EditableForm
+from sprox.widgets import SproxMethodPutHiddenField
 from sprox.fillerbase import RecordFiller, AddFormFiller
 from .resources import CSSSource, crud_style, crud_script
 import warnings
@@ -30,9 +31,18 @@ except ImportError:
     pass
 
 import inspect
-from tgext.crud._compat import url_parse, string_type, unicode_text
+from xml.sax.saxutils import escape as html_escape
+from tgext.crud._compat import url_parse, url_quote, string_type, unicode_text
 
 log = logging.getLogger('tgext.crud')
+
+
+def _is_verb_override_widget(widget):
+    """Whether the widget is sprox's hidden field for the legacy HTTP verb override."""
+    try:
+        return issubclass(widget, SproxMethodPutHiddenField)
+    except TypeError:
+        return isinstance(widget, SproxMethodPutHiddenField)
 
 class CrudRestControllerHelpers(object):
     def make_link(self, where, pk_count=0):
@@ -184,11 +194,14 @@ class CrudRestController(RestController):
         except:
             mount_point = None
 
-        if not mount_point:
+        if mount_point is None:
             #non statically mounted or Old TurboGears, use relative URL
-            mount_point = '.'
+            return '.'
 
-        return mount_point
+        #mount_point never includes SCRIPT_NAME, prefix it so apps deployed
+        #under a URL prefix keep working. A root mounted controller has
+        #mount_point == '' and yields an absolute path from the script name.
+        return request.script_name + mount_point
 
     def _kept_params(self):
         if not self.keep_params:
@@ -398,7 +411,9 @@ class CrudRestController(RestController):
 
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
-        return dict(value=value, model=self.model.__name__)
+        return dict(value=value, model=self.model.__name__,
+                    pk_count=len(self.provider.get_primary_fields(self.model)),
+                    mount_point=self._mount_point())
 
     @expose('genshi:tgext.crud.templates.edit')
     @expose('mako:tgext.crud.templates.edit')
@@ -417,9 +432,9 @@ class CrudRestController(RestController):
 
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
-        value['_method'] = 'PUT'
         return dict(value=value, model=self.model.__name__,
-                    pk_count=len(self.provider.get_primary_fields(self.model)))
+                    pk_count=len(self.provider.get_primary_fields(self.model)),
+                    mount_point=self._mount_point())
 
     @without_trailing_slash
     @expose('genshi:tgext.crud.templates.new')
@@ -499,9 +514,12 @@ class CrudRestController(RestController):
         if obj is None:
             abort(404)
 
-        pks = self.provider.get_primary_fields(self.model)
+        # The edit form dispatches here via POST <mount>/put (args is empty,
+        # so './' resolves to <mount>/); a real PUT on <mount>/<pk...>
+        # carries the pk segments in args, climb back to <mount>/.
         return dict(obj=obj,
-                    redirect=dict(base_url='../' * len(pks), params=self._kept_params()))
+                    redirect=dict(base_url='./' + '../' * (len(args) - 1),
+                                  params=self._kept_params()))
 
     @expose(content_type='text/html')
     @expose('json:', content_type='application/json')
@@ -563,7 +581,13 @@ class EasyCrudRestController(CrudRestController):
 
         **__table_options__**
             Options that need to be applied to TableBase and TableFiller
-    
+
+    .. note::
+        The default table filler and edit form avoid the legacy HTTP verb override
+        removed in TurboGears 2.5 (TurboGears/tg2#166). Subclasses providing their own
+        ``table_filler_type``/``table_filler`` or ``edit_form_type``/``edit_form`` must not
+        rely on that override in their custom sprox widgets either.
+
     """
     def __init__(self, session, menu_items=None):
         if not (hasattr(self, 'table') or hasattr(self, 'table_type')):
@@ -574,11 +598,37 @@ class EasyCrudRestController(CrudRestController):
         if not (hasattr(self, 'table_filler') or hasattr(self, 'table_filler_type')):
             class MyTableFiller(RequestLocalTableFiller):
                 __entity__ = self.model
+
+                def __actions__(self, obj):
+                    # sprox's default renders a POST form with a hidden verb
+                    # override field; the override is gone in TG >= 2.5 (tg2#166),
+                    # so the button submits a real DELETE via crud_delete().
+                    # pk values are URL-quoted and HTML-escaped so a string
+                    # primary key cannot break out of the href/action attributes.
+                    primary_fields = self.__provider__.get_primary_fields(self.__entity__)
+                    pklist = html_escape('/'.join(url_quote(str(getattr(obj, x)), safe='')
+                                                  for x in primary_fields),
+                                         {'"': '&quot;'})
+                    return '<div><div>&nbsp;<a href="'+pklist+'/edit" style="text-decoration:none">edit</a>'\
+                           '</div><div>'\
+                           '<form method="POST" action="'+pklist+'" class="button-to" onsubmit="return crud_delete(this);">'\
+                           '<input class="delete-button" value="delete" type="submit" '\
+                           'style="background-color: transparent; float:left; border:0; color: #286571; display: inline; margin: 0; padding: 0;"/>'\
+                           '</form>'\
+                           '</div></div>'
             self.table_filler = MyTableFiller(session)
 
         if not (hasattr(self, 'edit_form') or hasattr(self, 'edit_form_type')):
             class EditForm(EditableForm):
                 __entity__ = self.model
+
+                def _do_get_field_widgets(self, fields):
+                    # sprox EditableForm adds a hidden widget that submits the legacy
+                    # HTTP verb override; the edit form posts to the put endpoint
+                    # instead, so the widget must not be rendered.
+                    widgets = super(EditForm, self)._do_get_field_widgets(fields)
+                    return dict((name, widget) for name, widget in widgets.items()
+                                if not _is_verb_override_widget(widget))
             self.edit_form = EditForm(session)
 
         if not (hasattr(self, 'edit_filler') or hasattr(self, 'edit_filler_type')):

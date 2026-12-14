@@ -15,7 +15,7 @@
   <div id="crud_content">
       <div class="crud_edit">
         <h2>Edit $model</h2>
-         ${Markup(tmpl_context.widget(value=value, action='./'))}
+         ${Markup(tmpl_context.widget(value=value, action=mount_point + '/put'))}
       </div>
   </div>
   <div style="clear:both;"/>
