@@ -1,3 +1,8 @@
+import inspect
+if not hasattr(inspect, 'getargspec'):
+    # Python >= 3.11 removed getargspec, still used by sprox
+    inspect.getargspec = inspect.getfullargspec
+
 from tg import TGApp, AppConfig
 
 from webtest import TestApp
@@ -73,6 +78,33 @@ class FakePackage(object):
     model = FakeModel()
 
 
+def _navigate_tw2_children(w):
+    if getattr(w, 'compound_key', None):
+        yield w
+    else:
+        child = getattr(w, 'child', None)
+        if child:
+            w = child
+        for c in getattr(w, 'children', []):
+            for cc in _navigate_tw2_children(c):
+                yield cc
+
+
+def _explode_validation_error(exception):
+    # tw2 ValidationError subclasses formencode.Invalid and carries the form widget
+    widget = getattr(exception, 'widget', None)
+    if widget is not None:
+        errors = dict((child.compound_key, child.error_msg)
+                      for child in _navigate_tw2_children(widget.child))
+        return {'errors': errors, 'values': widget.child.value}
+
+    errors = {}
+    for error in str(exception).split('\n'):
+        field, _, msg = error.partition(':')
+        errors[field.strip()] = msg.strip()
+    return {'errors': errors, 'values': getattr(exception, 'value', None) or {}}
+
+
 class CrudTest(object):
     def setUp(self):
         self.root_controller = self.controller_factory()
@@ -91,7 +123,19 @@ class CrudTest(object):
         conf['tm.enabled'] = True
         conf['sqlalchemy.url'] = 'sqlite:///:memory:'
 
-        self.app = TestApp(conf.make_wsgi_app())
+        # TG >= 2.5 no longer registers tw2/formencode validation errors itself
+        from formencode import Invalid as FormEncodeInvalid
+        from tw2.core import ValidationError as TW2ValidationError
+        conf['validation.exceptions'] = [TW2ValidationError, FormEncodeInvalid]
+        conf['validation.explode'] = {FormEncodeInvalid: _explode_validation_error}
+
+        wsgi_app = conf.make_wsgi_app()
+        from tgext.crud.utils import sprox_with_tw2
+        if sprox_with_tw2():
+            # TG >= 2.5 no longer registers the ToscaWidgets2 middleware itself
+            from tw2.core.middleware import make_middleware
+            wsgi_app = make_middleware(wsgi_app)
+        self.app = TestApp(wsgi_app)
 
         metadata.create_all()
 

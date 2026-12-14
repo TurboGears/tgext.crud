@@ -1,7 +1,7 @@
 from setuptools import setup, find_packages
 import os
 
-version = '0.9.2'
+version = '0.9.3'
 
 here = os.path.abspath(os.path.dirname(__file__))
 try:
@@ -51,7 +51,7 @@ setup(name='tgext.crud',
       include_package_data=True,
       zip_safe=True,
       install_requires=[
-          "TurboGears2 >= 2.3.0",
+          "TurboGears2 >= 2.5.0",
           'sprox >= 0.11.1',
       ],
       test_suite='nose.collector',

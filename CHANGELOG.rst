@@ -1,3 +1,11 @@
+0.9.3
+-----
+
+* Dropped the legacy ``?_method`` HTTP verb override usage from CRUD forms (TurboGears/tg2#166):
+  the edit form no longer injects a ``_method`` value and now submits to the ``put`` endpoint,
+  so editing a record reaches ``put()`` on TurboGears versions where the override is removed.
+* Fixed compatibility with TurboGears 2.5.x (lazy validation error handler resolution, tw2 middleware and validation error configuration in tests).
+
 0.8.0
 -----
 

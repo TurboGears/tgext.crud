@@ -1,5 +1,6 @@
 from tg import TGController, expose, tmpl_context
 import transaction
+from urllib.parse import urljoin
 from tgext.crud import EasyCrudRestController
 from .base import CrudTest, Movie, DBSession, metadata, Actor, Genre
 
@@ -161,3 +162,65 @@ class TestCrudHTMLSort(CrudTest):
         ][2:]
         assert movies == ['Second Movie', 'First Movie', 'Sixth Movie',
                           'Third Movie', 'Fourth Movie', 'Fifth Movie'], movies
+
+
+class TestCrudHTMLPutDispatch(CrudTest):
+    """The edit form must reach put() without relying on the legacy
+    ?_method HTTP verb override (TurboGears/tg2#166)."""
+
+    def controller_factory(self):
+        class MovieController(EasyCrudRestController):
+            model = Movie
+
+            @expose(inherit=True)
+            def put(self, *args, **kw):
+                tmpl_context.action_hit = 'put'
+                return super(MovieController, self).put(*args, **kw)
+
+            @expose(inherit=True)
+            def post(self, *args, **kw):
+                tmpl_context.action_hit = 'post'
+                return super(MovieController, self).post(*args, **kw)
+
+        class CrudHTMLController(TGController):
+            movies = MovieController(DBSession)
+
+        return CrudHTMLController()
+
+    def setUp(self):
+        super(TestCrudHTMLPutDispatch, self).setUp()
+        DBSession.add(Movie(title='Original Title'))
+        DBSession.flush()
+        transaction.commit()
+        self.movie_id = DBSession.query(Movie).first().movie_id
+
+    def test_edit_form_values_have_no_method_override(self):
+        result = self.app.get('/movies/%s/edit' % self.movie_id)
+        namespace = result.request.environ['paste.testing_variables']['namespace']
+        assert '_method' not in namespace['value'], namespace['value']
+
+    def test_edit_form_submit_reaches_put(self):
+        result = self.app.get('/movies/%s/edit' % self.movie_id)
+        form = result.forms[0]
+        form['title'] = 'Edited Title'
+        action = urljoin(result.request.url, form.action)
+
+        result = self.app.post(action, params=dict(form.submit_fields()), status=302)
+
+        tmpl_c = result.request.environ['paste.testing_variables']['tmpl_context']
+        assert tmpl_c.action_hit == 'put', tmpl_c.action_hit
+        movie = DBSession.query(Movie).one()
+        assert movie.title == 'Edited Title', movie.title
+        assert DBSession.query(Movie).count() == 1
+
+    def test_no_method_literal_left_in_package(self):
+        import os
+        import tgext.crud
+        pkg_dir = os.path.dirname(tgext.crud.__file__)
+        for root, dirs, files in os.walk(pkg_dir):
+            dirs[:] = [d for d in dirs if d != '__pycache__']
+            for name in files:
+                if not name.endswith(('.py', '.html', '.jinja', '.mak', '.xhtml')):
+                    continue
+                with open(os.path.join(root, name)) as f:
+                    assert '_method' not in f.read(), name

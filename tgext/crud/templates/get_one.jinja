@@ -22,7 +22,7 @@
   <div id="crud_content">
       <div class="crud_edit">
         <h2>Edit {{ model }}</h2>
-         {{ tmpl_context.widget(value=value, action='./')|safe }}
+         {{ tmpl_context.widget(value=value, action='../' * (pk_count - 1) + 'put')|safe }}
       </div>
   </div>
   <div style="clear:both;"/>

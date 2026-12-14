@@ -15,7 +15,7 @@ ${tmpl_context.title} - ${model}
     <div id="crud_content">
       <div class="crud_edit">
         <h2>Edit ${model}</h2>
-         ${tmpl_context.widget(value=value, action='./') | n}
+         ${tmpl_context.widget(value=value, action='../' * (pk_count - 1) + 'put') | n}
       </div>
     </div>
   <div style="height:0px; clear:both;"> &nbsp; </div>

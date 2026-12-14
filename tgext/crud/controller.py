@@ -398,7 +398,8 @@ class CrudRestController(RestController):
 
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
-        return dict(value=value, model=self.model.__name__)
+        return dict(value=value, model=self.model.__name__,
+                    pk_count=len(self.provider.get_primary_fields(self.model)))
 
     @expose('genshi:tgext.crud.templates.edit')
     @expose('mako:tgext.crud.templates.edit')
@@ -417,7 +418,6 @@ class CrudRestController(RestController):
 
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
-        value['_method'] = 'PUT'
         return dict(value=value, model=self.model.__name__,
                     pk_count=len(self.provider.get_primary_fields(self.model)))
 
