@@ -217,6 +217,39 @@ class TestCrudHTMLPutDispatch(CrudTest):
         assert movie.title == 'Edited Title', movie.title
         assert DBSession.query(Movie).count() == 1
 
+    def test_get_one_trailing_slash_form_reaches_put(self):
+        # get_one has no @without_trailing_slash: the form rendered at
+        # /movies/<pk>/ must still submit to <mount>/put, not <mount>/<pk>/put
+        result = self.app.get('/movies/%s/' % self.movie_id)
+        form = result.forms[0]
+        action = urljoin(result.request.url, form.action)
+        assert action == 'http://localhost/movies/put', action
+
+        form['title'] = 'Edited Via Get One'
+        result = self.app.post(action, params=dict(form.submit_fields()), status=302)
+        tmpl_c = result.request.environ['paste.testing_variables']['tmpl_context']
+        assert tmpl_c.action_hit == 'put', tmpl_c.action_hit
+        assert DBSession.query(Movie).one().title == 'Edited Via Get One'
+        assert DBSession.query(Movie).count() == 1
+
+    def test_put_validation_error_rerender_form_action(self):
+        # put()'s error handler re-renders edit at /movies/put; the form action
+        # must still point at /movies/put so the corrected resubmit works
+        result = self.app.get('/movies/%s/edit' % self.movie_id)
+        fields = dict(result.forms[0].submit_fields())
+        fields['title'] = ''
+        result = self.app.post('/movies/put', params=fields)
+        assert result.status_code == 200, result.status_code
+        form = result.forms[0]
+        action = urljoin(result.request.url, form.action)
+        assert action == 'http://localhost/movies/put', action
+
+        form['title'] = 'Fixed Title'
+        result = self.app.post(action, params=dict(form.submit_fields()), status=302)
+        tmpl_c = result.request.environ['paste.testing_variables']['tmpl_context']
+        assert tmpl_c.action_hit == 'put', tmpl_c.action_hit
+        assert DBSession.query(Movie).one().title == 'Fixed Title'
+
     def test_no_method_literal_left_in_package(self):
         import os
         import tgext.crud

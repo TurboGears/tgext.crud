@@ -408,7 +408,8 @@ class CrudRestController(RestController):
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
         return dict(value=value, model=self.model.__name__,
-                    pk_count=len(self.provider.get_primary_fields(self.model)))
+                    pk_count=len(self.provider.get_primary_fields(self.model)),
+                    mount_point=self._mount_point())
 
     @expose('genshi:tgext.crud.templates.edit')
     @expose('mako:tgext.crud.templates.edit')
@@ -428,7 +429,8 @@ class CrudRestController(RestController):
         tmpl_context.widget = self.edit_form
         value = self.edit_filler.get_value(kw)
         return dict(value=value, model=self.model.__name__,
-                    pk_count=len(self.provider.get_primary_fields(self.model)))
+                    pk_count=len(self.provider.get_primary_fields(self.model)),
+                    mount_point=self._mount_point())
 
     @without_trailing_slash
     @expose('genshi:tgext.crud.templates.new')
