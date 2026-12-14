@@ -18,6 +18,7 @@ from tgext.crud.utils import (SmartPaginationCollection, RequestLocalTableFiller
                               _addoptslist)
 from sprox.providerselector import ProviderTypeSelector
 from sprox.formbase import AddRecordForm, EditableForm
+from sprox.widgets import SproxMethodPutHiddenField
 from sprox.fillerbase import RecordFiller, AddFormFiller
 from .resources import CSSSource, crud_style, crud_script
 import warnings
@@ -33,6 +34,14 @@ import inspect
 from tgext.crud._compat import url_parse, string_type, unicode_text
 
 log = logging.getLogger('tgext.crud')
+
+
+def _is_verb_override_widget(widget):
+    """Whether the widget is sprox's hidden field for the legacy HTTP verb override."""
+    try:
+        return issubclass(widget, SproxMethodPutHiddenField)
+    except TypeError:
+        return isinstance(widget, SproxMethodPutHiddenField)
 
 class CrudRestControllerHelpers(object):
     def make_link(self, where, pk_count=0):
@@ -499,9 +508,11 @@ class CrudRestController(RestController):
         if obj is None:
             abort(404)
 
-        pks = self.provider.get_primary_fields(self.model)
+        # The edit form dispatches here via POST <mount>/put, so resolve the
+        # redirect against that URL ('./' -> <mount>/); a real PUT on
+        # <mount>/<pk> resolves to <mount>/ as well.
         return dict(obj=obj,
-                    redirect=dict(base_url='../' * len(pks), params=self._kept_params()))
+                    redirect=dict(base_url='./', params=self._kept_params()))
 
     @expose(content_type='text/html')
     @expose('json:', content_type='application/json')
@@ -579,6 +590,14 @@ class EasyCrudRestController(CrudRestController):
         if not (hasattr(self, 'edit_form') or hasattr(self, 'edit_form_type')):
             class EditForm(EditableForm):
                 __entity__ = self.model
+
+                def _do_get_field_widgets(self, fields):
+                    # sprox EditableForm adds a hidden widget that submits the legacy
+                    # HTTP verb override; the edit form posts to the put endpoint
+                    # instead, so the widget must not be rendered.
+                    widgets = super(EditForm, self)._do_get_field_widgets(fields)
+                    return dict((name, widget) for name, widget in widgets.items()
+                                if not _is_verb_override_widget(widget))
             self.edit_form = EditForm(session)
 
         if not (hasattr(self, 'edit_filler') or hasattr(self, 'edit_filler_type')):

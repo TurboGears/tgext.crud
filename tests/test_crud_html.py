@@ -202,11 +202,15 @@ class TestCrudHTMLPutDispatch(CrudTest):
     def test_edit_form_submit_reaches_put(self):
         result = self.app.get('/movies/%s/edit' % self.movie_id)
         form = result.forms[0]
+        # the rendered form must not submit a _method override at the wire level
+        assert '_method' not in dict(form.submit_fields()), dict(form.submit_fields())
         form['title'] = 'Edited Title'
         action = urljoin(result.request.url, form.action)
 
         result = self.app.post(action, params=dict(form.submit_fields()), status=302)
 
+        # the redirect must land on the collection, not over-climb to the app root
+        assert result.headers['Location'] == urljoin(action, './'), result.headers['Location']
         tmpl_c = result.request.environ['paste.testing_variables']['tmpl_context']
         assert tmpl_c.action_hit == 'put', tmpl_c.action_hit
         movie = DBSession.query(Movie).one()
