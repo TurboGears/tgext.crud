@@ -7,7 +7,10 @@
   Deletes are reached via a real ``DELETE /<pk>`` request; ``POST /<pk>/delete`` is no longer
   a delete route now that the override is gone. The default listing delete button issues a real
   ``DELETE`` (via javascript) instead of a hidden override field, and form actions now include
-  ``SCRIPT_NAME`` so apps deployed under a URL prefix keep working.
+  ``SCRIPT_NAME`` so apps deployed under a URL prefix keep working. Limitation: the override-free
+  listing delete button and edit form are only installed when the controller uses the default
+  ``table_filler``/``edit_form``; subclasses providing their own ``table_filler_type`` or
+  ``edit_form_type`` must not rely on the legacy verb override in their custom sprox widgets either.
 * Fixed compatibility with TurboGears 2.5.x (lazy validation error handler resolution). Applications on
   TurboGears 2.5 must register the tw2 middleware and the formencode/tw2 validation error
   configuration themselves (TurboGears 2.5 no longer does it automatically); see the README

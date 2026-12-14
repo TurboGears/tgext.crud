@@ -298,6 +298,9 @@ class TestCrudHTMLDeleteDispatch(CrudTest):
         # not by post_delete()
         movie = DBSession.query(Movie).filter_by(movie_id=self.movie_id).one()
         assert movie.title == 'Movie To Delete', movie.title
+        # ...and the stray POST was dispatched to post(), which created a
+        # duplicate row from the POST body instead of deleting anything
+        assert DBSession.query(Movie).count() == 2
 
 
 class TestCrudHTMLPutCompositeKey(CrudTest):
@@ -351,6 +354,19 @@ class TestCrudHTMLListingDeleteButton(CrudTest):
         result = self.app.get('/movies/')
         assert 'button-to' in result, result
         assert '_method' not in result, result
+
+    def test_listing_actions_escape_pk_values(self):
+        # a string primary key must not break out of the href/action attributes
+        filler = self.root_controller.movies.table_filler
+
+        class FakeMovie(object):
+            movie_id = 'x"><script>alert(1)</script><a href="'
+
+        markup = filler.__actions__(FakeMovie())
+        assert '<script>' not in markup, markup
+        quoted = 'x%22%3E%3Cscript%3Ealert%281%29%3C%2Fscript%3E%3Ca%20href%3D%22'
+        assert 'href="%s/edit"' % quoted in markup, markup
+        assert 'action="%s"' % quoted in markup, markup
 
 
 class TestCrudHTMLRootMounted(CrudTest):

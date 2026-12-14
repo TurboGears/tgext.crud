@@ -31,7 +31,8 @@ except ImportError:
     pass
 
 import inspect
-from tgext.crud._compat import url_parse, string_type, unicode_text
+from xml.sax.saxutils import escape as html_escape
+from tgext.crud._compat import url_parse, url_quote, string_type, unicode_text
 
 log = logging.getLogger('tgext.crud')
 
@@ -580,7 +581,13 @@ class EasyCrudRestController(CrudRestController):
 
         **__table_options__**
             Options that need to be applied to TableBase and TableFiller
-    
+
+    .. note::
+        The default table filler and edit form avoid the legacy HTTP verb override
+        removed in TurboGears 2.5 (TurboGears/tg2#166). Subclasses providing their own
+        ``table_filler_type``/``table_filler`` or ``edit_form_type``/``edit_form`` must not
+        rely on that override in their custom sprox widgets either.
+
     """
     def __init__(self, session, menu_items=None):
         if not (hasattr(self, 'table') or hasattr(self, 'table_type')):
@@ -596,8 +603,12 @@ class EasyCrudRestController(CrudRestController):
                     # sprox's default renders a POST form with a hidden verb
                     # override field; the override is gone in TG >= 2.5 (tg2#166),
                     # so the button submits a real DELETE via crud_delete().
+                    # pk values are URL-quoted and HTML-escaped so a string
+                    # primary key cannot break out of the href/action attributes.
                     primary_fields = self.__provider__.get_primary_fields(self.__entity__)
-                    pklist = '/'.join(map(lambda x: str(getattr(obj, x)), primary_fields))
+                    pklist = html_escape('/'.join(url_quote(str(getattr(obj, x)), safe='')
+                                                  for x in primary_fields),
+                                         {'"': '&quot;'})
                     return '<div><div>&nbsp;<a href="'+pklist+'/edit" style="text-decoration:none">edit</a>'\
                            '</div><div>'\
                            '<form method="POST" action="'+pklist+'" class="button-to" onsubmit="return crud_delete(this);">'\
