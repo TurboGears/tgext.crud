@@ -5,7 +5,9 @@
   the edit form no longer injects a ``_method`` value and now submits to the ``put`` endpoint,
   so editing a record reaches ``put()`` on TurboGears versions where the override is removed.
   Deletes are reached via a real ``DELETE /<pk>`` request; ``POST /<pk>/delete`` is no longer
-  a delete route now that the override is gone.
+  a delete route now that the override is gone. The default listing delete button issues a real
+  ``DELETE`` (via javascript) instead of a hidden override field, and form actions now include
+  ``SCRIPT_NAME`` so apps deployed under a URL prefix keep working.
 * Fixed compatibility with TurboGears 2.5.x (lazy validation error handler resolution). Applications on
   TurboGears 2.5 must register the tw2 middleware and the formencode/tw2 validation error
   configuration themselves (TurboGears 2.5 no longer does it automatically); see the README

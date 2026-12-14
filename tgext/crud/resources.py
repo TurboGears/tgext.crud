@@ -17,6 +17,14 @@ crud_script = JSSource(location='headbottom',
         var field = document.getElementById('crud_search_value');
         field.name = selected.value;
     }
+
+    function crud_delete(form) {
+        if (!confirm('Are you sure?')) { return false; }
+        fetch(form.action, {method: 'DELETE'}).then(function () {
+            window.location.reload();
+        });
+        return false;
+    }
 ''')
 
 

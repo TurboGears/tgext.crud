@@ -193,11 +193,14 @@ class CrudRestController(RestController):
         except:
             mount_point = None
 
-        if not mount_point:
+        if mount_point is None:
             #non statically mounted or Old TurboGears, use relative URL
-            mount_point = '.'
+            return '.'
 
-        return mount_point
+        #mount_point never includes SCRIPT_NAME, prefix it so apps deployed
+        #under a URL prefix keep working. A root mounted controller has
+        #mount_point == '' and yields an absolute path from the script name.
+        return request.script_name + mount_point
 
     def _kept_params(self):
         if not self.keep_params:
@@ -588,6 +591,20 @@ class EasyCrudRestController(CrudRestController):
         if not (hasattr(self, 'table_filler') or hasattr(self, 'table_filler_type')):
             class MyTableFiller(RequestLocalTableFiller):
                 __entity__ = self.model
+
+                def __actions__(self, obj):
+                    # sprox's default renders a POST form with a hidden verb
+                    # override field; the override is gone in TG >= 2.5 (tg2#166),
+                    # so the button submits a real DELETE via crud_delete().
+                    primary_fields = self.__provider__.get_primary_fields(self.__entity__)
+                    pklist = '/'.join(map(lambda x: str(getattr(obj, x)), primary_fields))
+                    return '<div><div>&nbsp;<a href="'+pklist+'/edit" style="text-decoration:none">edit</a>'\
+                           '</div><div>'\
+                           '<form method="POST" action="'+pklist+'" class="button-to" onsubmit="return crud_delete(this);">'\
+                           '<input class="delete-button" value="delete" type="submit" '\
+                           'style="background-color: transparent; float:left; border:0; color: #286571; display: inline; margin: 0; padding: 0;"/>'\
+                           '</form>'\
+                           '</div></div>'
             self.table_filler = MyTableFiller(session)
 
         if not (hasattr(self, 'edit_form') or hasattr(self, 'edit_form_type')):

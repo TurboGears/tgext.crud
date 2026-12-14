@@ -324,3 +324,106 @@ class TestCrudHTMLPutCompositeKey(CrudTest):
 
         assert result.headers['Location'] == 'http://localhost/pairs/', result.headers['Location']
         assert DBSession.query(Pair).one().name == 'Updated'
+
+
+class TestCrudHTMLListingDeleteButton(CrudTest):
+    """The default listing delete button must not rely on the legacy
+    ?_method verb override (TurboGears/tg2#166): it submits a real
+    DELETE /<pk> via crud_delete() instead of a hidden _method field."""
+
+    def controller_factory(self):
+        class MovieController(EasyCrudRestController):
+            model = Movie
+
+        class CrudHTMLController(TGController):
+            movies = MovieController(DBSession)
+
+        return CrudHTMLController()
+
+    def setUp(self):
+        super(TestCrudHTMLListingDeleteButton, self).setUp()
+        DBSession.add(Movie(title='Movie To Delete'))
+        DBSession.flush()
+        transaction.commit()
+        self.movie_id = DBSession.query(Movie).first().movie_id
+
+    def test_listing_delete_form_has_no_method_override(self):
+        result = self.app.get('/movies/')
+        assert 'button-to' in result, result
+        assert '_method' not in result, result
+
+
+class TestCrudHTMLRootMounted(CrudTest):
+    """A CRUD controller mounted as the app root has mount_point == '';
+    the edit form action must be the absolute /put, not the relative
+    ./put (which would dispatch to post() and create a duplicate)."""
+
+    def controller_factory(self):
+        class MovieController(EasyCrudRestController):
+            model = Movie
+
+            @expose(inherit=True)
+            def put(self, *args, **kw):
+                tmpl_context.action_hit = 'put'
+                return super(MovieController, self).put(*args, **kw)
+
+            @expose(inherit=True)
+            def post(self, *args, **kw):
+                tmpl_context.action_hit = 'post'
+                return super(MovieController, self).post(*args, **kw)
+
+        return MovieController(DBSession)
+
+    def setUp(self):
+        super(TestCrudHTMLRootMounted, self).setUp()
+        DBSession.add(Movie(title='Original Title'))
+        DBSession.flush()
+        transaction.commit()
+        self.movie_id = DBSession.query(Movie).first().movie_id
+
+    def test_root_mounted_edit_form_action_is_absolute(self):
+        result = self.app.get('/%s/edit' % self.movie_id)
+        form = result.forms[0]
+        action = urljoin(result.request.url, form.action)
+        assert action == 'http://localhost/put', action
+
+    def test_root_mounted_edit_submit_reaches_put(self):
+        result = self.app.get('/%s/edit' % self.movie_id)
+        form = result.forms[0]
+        form['title'] = 'Edited Title'
+        action = urljoin(result.request.url, form.action)
+        result = self.app.post(action, params=dict(form.submit_fields()), status=302)
+
+        tmpl_c = result.request.environ['paste.testing_variables']['tmpl_context']
+        assert tmpl_c.action_hit == 'put', tmpl_c.action_hit
+        assert DBSession.query(Movie).one().title == 'Edited Title'
+        assert DBSession.query(Movie).count() == 1
+
+
+class TestCrudHTMLScriptNamePrefix(CrudTest):
+    """Apps deployed under a SCRIPT_NAME URL prefix must get form actions
+    that include the prefix; mount_point alone never contains it."""
+
+    def controller_factory(self):
+        class MovieController(EasyCrudRestController):
+            model = Movie
+
+        class CrudHTMLController(TGController):
+            movies = MovieController(DBSession)
+
+        return CrudHTMLController()
+
+    def setUp(self):
+        super(TestCrudHTMLScriptNamePrefix, self).setUp()
+        from webtest import TestApp
+        self.app = TestApp(self.app.app, extra_environ={'SCRIPT_NAME': '/myapp'})
+        DBSession.add(Movie(title='Original Title'))
+        DBSession.flush()
+        transaction.commit()
+        self.movie_id = DBSession.query(Movie).first().movie_id
+
+    def test_edit_form_action_keeps_script_name(self):
+        result = self.app.get('/movies/%s/edit' % self.movie_id)
+        form = result.forms[0]
+        action = urljoin(result.request.url, form.action)
+        assert action == 'http://localhost/myapp/movies/put', action
