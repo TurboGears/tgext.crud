@@ -44,6 +44,14 @@ class Movie(DeclarativeBase):
     def updated_at(self):
         return MODIFICATION_DATE
 
+class Pair(DeclarativeBase):
+    __tablename__ = "pairs"
+
+    first = Column(Integer, primary_key=True)
+    second = Column(Integer, primary_key=True)
+    name = Column(String(100), nullable=False)
+
+
 class Actor(DeclarativeBase):
     __tablename__ = "actors"
 

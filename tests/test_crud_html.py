@@ -2,7 +2,7 @@ from tg import TGController, expose, tmpl_context
 import transaction
 from urllib.parse import urljoin
 from tgext.crud import EasyCrudRestController
-from .base import CrudTest, Movie, DBSession, metadata, Actor, Genre
+from .base import CrudTest, Movie, Pair, DBSession, metadata, Actor, Genre
 
 
 class TestCrudHTML(CrudTest):
@@ -228,3 +228,66 @@ class TestCrudHTMLPutDispatch(CrudTest):
                     continue
                 with open(os.path.join(root, name)) as f:
                     assert '_method' not in f.read(), name
+
+
+class TestCrudHTMLDeleteDispatch(CrudTest):
+    """Deletes go through a real DELETE /<pk> request, which dispatches to
+    post_delete(). Without the legacy ?_method override, POST /<pk>/delete is
+    not a delete route anymore: it dispatches to post()."""
+
+    def controller_factory(self):
+        class MovieController(EasyCrudRestController):
+            model = Movie
+
+        class CrudHTMLController(TGController):
+            movies = MovieController(DBSession)
+
+        return CrudHTMLController()
+
+    def setUp(self):
+        super(TestCrudHTMLDeleteDispatch, self).setUp()
+        DBSession.add(Movie(title='Movie To Delete'))
+        DBSession.flush()
+        transaction.commit()
+        self.movie_id = DBSession.query(Movie).first().movie_id
+
+    def test_real_delete_reaches_post_delete(self):
+        result = self.app.delete('/movies/%s' % self.movie_id, status=302)
+
+        assert result.headers['Location'] == 'http://localhost/movies/', result.headers['Location']
+        assert DBSession.query(Movie).count() == 0
+
+    def test_post_to_delete_path_does_not_delete(self):
+        self.app.post('/movies/%s/delete' % self.movie_id,
+                      params={'title': 'ACCIDENTAL'}, status='*')
+
+        # the record must still be there: the request was handled by post(),
+        # not by post_delete()
+        movie = DBSession.query(Movie).filter_by(movie_id=self.movie_id).one()
+        assert movie.title == 'Movie To Delete', movie.title
+
+
+class TestCrudHTMLPutCompositeKey(CrudTest):
+    """A real PUT on a composite-primary-key record must redirect back to
+    the collection URL, not one level too deep."""
+
+    def controller_factory(self):
+        class PairController(EasyCrudRestController):
+            model = Pair
+
+        class CrudHTMLController(TGController):
+            pairs = PairController(DBSession)
+
+        return CrudHTMLController()
+
+    def setUp(self):
+        super(TestCrudHTMLPutCompositeKey, self).setUp()
+        DBSession.add(Pair(first=1, second=2, name='Original'))
+        DBSession.flush()
+        transaction.commit()
+
+    def test_put_composite_key_redirects_to_collection(self):
+        result = self.app.put('/pairs/1/2', params={'name': 'Updated'}, status=302)
+
+        assert result.headers['Location'] == 'http://localhost/pairs/', result.headers['Location']
+        assert DBSession.query(Pair).one().name == 'Updated'

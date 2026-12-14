@@ -508,11 +508,12 @@ class CrudRestController(RestController):
         if obj is None:
             abort(404)
 
-        # The edit form dispatches here via POST <mount>/put, so resolve the
-        # redirect against that URL ('./' -> <mount>/); a real PUT on
-        # <mount>/<pk> resolves to <mount>/ as well.
+        # The edit form dispatches here via POST <mount>/put (args is empty,
+        # so './' resolves to <mount>/); a real PUT on <mount>/<pk...>
+        # carries the pk segments in args, climb back to <mount>/.
         return dict(obj=obj,
-                    redirect=dict(base_url='./', params=self._kept_params()))
+                    redirect=dict(base_url='./' + '../' * (len(args) - 1),
+                                  params=self._kept_params()))
 
     @expose(content_type='text/html')
     @expose('json:', content_type='application/json')
